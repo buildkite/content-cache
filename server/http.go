@@ -428,11 +428,40 @@ func New(cfg Config) (*Server, error) {
 		return nil, fmt.Errorf("creating goproxy list index: %w", err)
 	}
 	goIndex := goproxy.NewIndex(goproxyModIndex, goproxyInfoIndex, goproxyListIndex)
-	goUpstream := goproxy.NewUpstream(goproxy.WithUpstreamURL(cfg.UpstreamGoProxy), goproxy.WithHTTPClient(goHTTPClient))
+
+	// Build the goproxy upstream: a route table when the credentials file
+	// defines one (private module proxies alongside the public proxy), or the
+	// single --go-upstream otherwise.
+	var goFetcher goproxy.UpstreamFetcher
+	if cfg.Credentials != nil && cfg.Credentials.Go != nil && len(cfg.Credentials.Go.Routes) > 0 {
+		goRoutes := make([]goproxy.Route, 0, len(cfg.Credentials.Go.Routes))
+		for _, r := range cfg.Credentials.Go.Routes {
+			upOpts := []goproxy.UpstreamOption{goproxy.WithHTTPClient(goHTTPClient)}
+			if r.Upstream != "" {
+				upOpts = append(upOpts, goproxy.WithUpstreamURL(r.Upstream))
+			}
+			if r.Username != "" {
+				upOpts = append(upOpts, goproxy.WithBasicAuth(r.Username, r.Password))
+			}
+			goRoutes = append(goRoutes, goproxy.Route{
+				Match:    goproxy.RouteMatch{ModulePrefix: r.Match.ModulePrefix, Any: r.Match.Any},
+				Upstream: goproxy.NewUpstream(upOpts...),
+			})
+		}
+		goRouter, err := goproxy.NewRouter(goRoutes, goproxy.WithRouterLogger(cfg.Logger.With("component", "goproxy-router")))
+		if err != nil {
+			return nil, fmt.Errorf("creating goproxy router: %w", err)
+		}
+		goFetcher = goRouter
+		cfg.Logger.Info("goproxy routing configured", "routes", len(goRoutes))
+	} else {
+		goFetcher = goproxy.NewUpstream(goproxy.WithUpstreamURL(cfg.UpstreamGoProxy), goproxy.WithHTTPClient(goHTTPClient))
+	}
+
 	goHandler := goproxy.NewHandler(
 		goIndex,
 		cafsStore,
-		goproxy.WithUpstream(goUpstream),
+		goproxy.WithUpstream(goFetcher),
 		goproxy.WithLogger(cfg.Logger.With("component", "goproxy")),
 		goproxy.WithDownloader(dl),
 	)

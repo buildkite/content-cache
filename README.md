@@ -225,7 +225,7 @@ cargo build  # Subsequent builds: artifacts served from cache
 - **Pull-Through Caching**: Fetches from upstream on cache miss, caches for future requests
 - **Cache Expiration**: TTL-based expiration with S3-FIFO size-based eviction (lower miss ratios by filtering one-hit-wonders from polluting the main cache)
 - **Inbound Authentication**: Static token auth (`--auth-token` / `--auth-token-file`) or OIDC token validation (`--oidc-policies`) with per-protocol permission policies for CI/CD pipelines (GitHub Actions, Buildkite, GitLab CI). Accepts both `Authorization: Bearer <token>` and `Authorization: Basic` (password = token), enabling tools like pip, Maven, and Bundler that cannot send Bearer headers. All endpoints except `/health` and `/metrics` are protected.
-- **Upstream Credentials**: Template-based credentials file (`--credentials-file`) with routing tables for per-scope (NPM) and per-repo-prefix (Git) credential selection, plus multi-registry OCI auth. Supports pluggable secret providers (environment variables, files, 1Password CLI)
+- **Upstream Credentials**: Template-based credentials file (`--credentials-file`) with routing tables for per-scope (NPM), per-repo-prefix (Git), and per-module-prefix (Go) credential selection, plus multi-registry OCI auth. Supports pluggable secret providers (environment variables, files, 1Password CLI)
 - **Routing Tables**: NPM scope-based and Git repo-prefix-based routing with catch-all fallback, validated at startup
 - **Health & Stats Endpoints**: `/health` for liveness checks, `/stats` for cache statistics
 - **OpenTelemetry Metrics**: Request counts, bytes served, and latency histograms with cache hit/miss breakdown
@@ -655,6 +655,20 @@ The credentials file is a Go `text/template` that produces JSON. Template functi
         "password": {{ env "GHCR_PASS" | json }}
       }
     ]
+  },
+
+  "go": {
+    "routes": [
+      {
+        "match": { "module_prefix": "riverqueue.com/riverpro" },
+        "upstream": "https://riverqueue.com/goproxy",
+        "username": "river",
+        "password": {{ env "RIVER_PRO_SECRET" | json }}
+      },
+      {
+        "match": { "any": true }
+      }
+    ]
   }
 }
 ```
@@ -664,6 +678,7 @@ The credentials file is a Go `text/template` that produces JSON. Template functi
 - **NPM**: Routes match by package scope (e.g., `@mycompany`). The last route must have `"any": true` as a catch-all. Scopes must start with `@` and must not be duplicated.
 - **Git**: Routes match by repo prefix (e.g., `github.com/orgA/`). Prefixes must end with `/` to prevent ambiguous matching. The last route must have `"any": true` as a catch-all. A route may use either static `username`/`password` credentials or a `github_app` block, not both. GitHub App routes only support `github.com` and request installation tokens scoped to the requested repo with `token_scope: "requested_repo"`.
 - **OCI**: Uses prefix-based routing (e.g., `docker-hub`, `ghcr`). Each registry entry defines its own upstream URL and optional credentials.
+- **Go**: Routes match by module path prefix (e.g., `riverqueue.com/riverpro`). Matching is `/`-boundary aware: the prefix matches the module itself and its submodules only. The last route must have `"any": true` as a catch-all. An omitted `upstream` falls back to the default (`--go-upstream`), and `username`/`password` set Basic Auth for private module proxies.
 
 All sections are optional — omit any protocol section to use the default upstream with no auth.
 

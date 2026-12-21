@@ -24,12 +24,23 @@ const (
 	cacheTimeout = 5 * time.Minute
 )
 
+// UpstreamFetcher is the upstream-facing surface the handler needs: the
+// five GOPROXY fetch operations, each parameterised by module path. Both
+// *Upstream (single upstream) and *Router (route table) implement it.
+type UpstreamFetcher interface {
+	FetchVersionList(ctx context.Context, modulePath string) ([]string, error)
+	FetchInfo(ctx context.Context, modulePath, version string) (*VersionInfo, error)
+	FetchMod(ctx context.Context, modulePath, version string) ([]byte, error)
+	FetchZip(ctx context.Context, modulePath, version string) (io.ReadCloser, error)
+	FetchLatest(ctx context.Context, modulePath string) (*VersionInfo, error)
+}
+
 // Handler implements the GOPROXY protocol as an HTTP handler.
 // It acts as a caching proxy, storing modules in a content-addressable store.
 type Handler struct {
 	index      *Index
 	store      store.Store
-	upstream   *Upstream
+	upstream   UpstreamFetcher
 	logger     *slog.Logger
 	downloader *download.Downloader
 
@@ -49,8 +60,9 @@ func WithLogger(logger *slog.Logger) HandlerOption {
 	}
 }
 
-// WithUpstream sets the upstream proxy.
-func WithUpstream(upstream *Upstream) HandlerOption {
+// WithUpstream sets the upstream proxy: a single *Upstream, or a *Router
+// when the credentials file defines a go route table.
+func WithUpstream(upstream UpstreamFetcher) HandlerOption {
 	return func(h *Handler) {
 		h.upstream = upstream
 	}

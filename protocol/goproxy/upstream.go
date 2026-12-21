@@ -21,6 +21,10 @@ const (
 type Upstream struct {
 	baseURL string
 	client  *http.Client
+
+	// Basic auth for private module proxies, set via WithBasicAuth.
+	username string
+	password string
 }
 
 // UpstreamOption configures an Upstream.
@@ -37,6 +41,16 @@ func WithUpstreamURL(url string) UpstreamOption {
 func WithHTTPClient(client *http.Client) UpstreamOption {
 	return func(u *Upstream) {
 		u.client = client
+	}
+}
+
+// WithBasicAuth sets the username and password for upstream authentication,
+// as required by private module proxies such as River Pro's
+// (https://river:$RIVER_PRO_SECRET@riverqueue.com/goproxy).
+func WithBasicAuth(username, password string) UpstreamOption {
+	return func(u *Upstream) {
+		u.username = username
+		u.password = password
 	}
 }
 
@@ -157,6 +171,10 @@ func (u *Upstream) fetch(ctx context.Context, url string) (io.ReadCloser, error)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, fmt.Errorf("creating request: %w", err)
+	}
+
+	if u.username != "" {
+		req.SetBasicAuth(u.username, u.password)
 	}
 
 	resp, err := u.client.Do(req)

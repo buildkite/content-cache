@@ -297,3 +297,34 @@ func TestResolveReader_GitHubAppCredentials(t *testing.T) {
 	require.Equal(t, "requested_repo", creds.Git.Routes[0].GitHubApp.TokenScope)
 	require.Contains(t, creds.Git.Routes[0].GitHubApp.PrivateKey, "BEGIN PRIVATE KEY")
 }
+
+func TestResolveReader_GoRoutes(t *testing.T) {
+	t.Setenv("RIVER_PRO_SECRET", "river_secret_...")
+
+	input := `{
+		"go": {
+			"routes": [
+				{
+					"match": {"module_prefix": "riverqueue.com/riverpro"},
+					"upstream": "https://riverqueue.com/goproxy",
+					"username": "river",
+					"password": {{ env "RIVER_PRO_SECRET" | json }}
+				},
+				{
+					"match": {"any": true}
+				}
+			]
+		}
+	}`
+
+	r := NewResolver()
+	creds, err := r.ResolveReader(context.Background(), strings.NewReader(input))
+	require.NoError(t, err)
+	require.NotNil(t, creds.Go)
+	require.Len(t, creds.Go.Routes, 2)
+	require.Equal(t, "riverqueue.com/riverpro", creds.Go.Routes[0].Match.ModulePrefix)
+	require.Equal(t, "https://riverqueue.com/goproxy", creds.Go.Routes[0].Upstream)
+	require.Equal(t, "river", creds.Go.Routes[0].Username)
+	require.Equal(t, "river_secret_...", creds.Go.Routes[0].Password)
+	require.True(t, creds.Go.Routes[1].Match.Any)
+}

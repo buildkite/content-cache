@@ -25,6 +25,7 @@ type Credentials struct {
 	NPM       *NPMAuthConfig `json:"npm,omitempty"`
 	OCI       *OCIAuthConfig `json:"oci,omitempty"`
 	Git       *GitAuthConfig `json:"git,omitempty"`
+	Go        *GoAuthConfig  `json:"go,omitempty"`
 }
 
 // NPMAuthConfig holds NPM routing table configuration.
@@ -76,6 +77,25 @@ type GitRoute struct {
 type GitRouteMatch struct {
 	RepoPrefix string `json:"repo_prefix,omitempty"`
 	Any        bool   `json:"any,omitempty"`
+}
+
+// GoAuthConfig holds the Go module proxy routing table configuration.
+type GoAuthConfig struct {
+	Routes []GoRoute `json:"routes,omitempty"`
+}
+
+// GoRoute defines a single Go module proxy routing rule.
+type GoRoute struct {
+	Match    GoRouteMatch `json:"match"`
+	Upstream string       `json:"upstream,omitempty"`
+	Username string       `json:"username,omitempty"`
+	Password string       `json:"password,omitempty"`
+}
+
+// GoRouteMatch defines the matching criteria for a Go route.
+type GoRouteMatch struct {
+	ModulePrefix string `json:"module_prefix,omitempty"`
+	Any          bool   `json:"any,omitempty"`
 }
 
 // GitHubAppConfig configures GitHub App installation token authentication for
